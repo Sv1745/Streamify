@@ -23,3 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 .env.*
+TMDB_movie_dataset_v11.csv
+public/TMDB_movie_dataset_v11.csv
+public/movies.slim.json

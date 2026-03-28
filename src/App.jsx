@@ -33,9 +33,9 @@ function App() {
       }
 
       setMovies(results)
-    } catch {
+    } catch (apiError) {
       setMovies([])
-      setError('Failed to fetch movies')
+      setError(apiError.message || 'Failed to fetch movies')
     } finally {
       setLoading(false)
     }

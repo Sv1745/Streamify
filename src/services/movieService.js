@@ -1,107 +1,74 @@
 import axios from 'axios'
 
-const BASE_URL = 'https://api.themoviedb.org/3'
-const API_KEY = import.meta.env.VITE_TMDB_API_KEY
+const DATASET_PATH = '/movies.slim.json'
 
-const movieApi = axios.create({
-  baseURL: BASE_URL,
-  timeout: 10000,
-})
+let moviesCache = null
+let moviesPromise = null
 
-const extractMovies = (response) => {
-  const results = response?.data?.results
-  return Array.isArray(results) ? results : []
-}
-
-const getErrorMessage = (error) => {
-  if (error.response?.status === 401) {
-    return 'TMDB API authorization failed. Check VITE_TMDB_API_KEY.'
+const loadMovies = async () => {
+  if (moviesCache) {
+    return moviesCache
   }
 
-  if (error.response?.data?.status_message) {
-    return error.response.data.status_message
+  if (!moviesPromise) {
+    moviesPromise = axios
+      .get(DATASET_PATH)
+      .then((response) => {
+        if (!Array.isArray(response.data)) {
+          throw new Error('Failed to fetch movies')
+        }
+
+        moviesCache = response.data
+        return moviesCache
+      })
+      .catch((error) => {
+        moviesPromise = null
+
+        if (error.response?.status === 404) {
+          throw new Error('Movie index file not found. Run: node scripts/build-movie-slim.mjs')
+        }
+
+        throw new Error('Failed to fetch movies')
+      })
   }
 
-  return error.message || 'Failed to fetch movie data.'
-}
-
-const requestMovies = async (endpoint, params = {}) => {
-  if (!API_KEY) {
-    throw new Error('Missing TMDB API key. Set VITE_TMDB_API_KEY in your environment.')
-  }
-
-  try {
-    const response = await movieApi.get(endpoint, {
-      params: {
-        api_key: API_KEY,
-        ...params,
-      },
-    })
-
-    return extractMovies(response)
-  } catch (error) {
-    throw new Error(getErrorMessage(error))
-  }
-}
-
-const getGenreIdByName = async (genreName) => {
-  if (!API_KEY) {
-    throw new Error('Missing TMDB API key. Set VITE_TMDB_API_KEY in your environment.')
-  }
-
-  try {
-    const response = await movieApi.get('/genre/movie/list', {
-      params: {
-        api_key: API_KEY,
-      },
-    })
-
-    const genres = response?.data?.genres
-    if (!Array.isArray(genres) || genres.length === 0) {
-      return null
-    }
-
-    const match = genres.find(
-      (genre) => genre?.name?.toLowerCase() === genreName.toLowerCase(),
-    )
-
-    return match?.id ?? null
-  } catch (error) {
-    throw new Error(getErrorMessage(error))
-  }
+  return moviesPromise
 }
 
 export const searchMovies = async (query) => {
-  if (!query || !query.trim()) {
+  const normalizedQuery = query?.trim().toLowerCase()
+  if (!normalizedQuery) {
     return []
   }
 
-  return requestMovies('/search/movie', {
-    query: query.trim(),
-  })
+  const movies = await loadMovies()
+
+  return movies
+    .filter((movie) => movie?.title?.toLowerCase().includes(normalizedQuery))
+    .slice(0, 500)
 }
 
 export const getMoviesByGenre = async (genre) => {
-  if (genre === null || genre === undefined || genre === '') {
+  if (!genre) {
     return []
   }
 
-  let genreId = genre
-
-  if (typeof genre === 'string' && Number.isNaN(Number(genre))) {
-    genreId = await getGenreIdByName(genre.trim())
-  }
-
-  if (!genreId) {
+  const genreId = Number(genre)
+  if (!Number.isFinite(genreId)) {
     return []
   }
 
-  return requestMovies('/discover/movie', {
-    with_genres: genreId,
-    sort_by: 'popularity.desc',
-  })
+  const movies = await loadMovies()
+
+  return movies
+    .filter((movie) => Array.isArray(movie.genre_ids) && movie.genre_ids.includes(genreId))
+    .slice(0, 800)
 }
 
 export const getPopularMovies = async () => {
-  return requestMovies('/movie/popular')
+  const movies = await loadMovies()
+
+  return [...movies]
+    .sort((a, b) => Number(b.popularity || 0) - Number(a.popularity || 0))
+    .slice(0, 100)
 }
